@@ -17,12 +17,25 @@ with sync_playwright() as p:
     pg.goto(html.as_uri()); pg.wait_for_load_state('networkidle'); pg.wait_for_timeout(500)
     check('Titre', 'Planning' in pg.title(), pg.title())
     check('Libellé de période', pg.locator('#periodLabel').inner_text().startswith('Du'), pg.locator('#periodLabel').inner_text())
+    import datetime
+    iy,iw,_=datetime.date.today().isocalendar()
+    check('Ouverture sur la semaine en cours', pg.locator('#year').input_value()==str(iy) and pg.locator('#week').input_value()==str(iw), f"{pg.locator('#year').input_value()}/S{pg.locator('#week').input_value()} attendu {iy}/S{iw}")
     check('5 jours affichés', pg.locator('#days section.day').count()==5, str(pg.locator('#days section.day').count()))
     check('Boutons admin cachés en lecture', not pg.locator('#add').is_visible())
     pg.screenshot(path=str(out/'1_lecture.png'), full_page=True)
+    y0,w0=pg.locator('#year').input_value(),pg.locator('#week').input_value()
     lbl=pg.locator('#periodLabel').inner_text(); pg.click('#next'); pg.wait_for_timeout(200)
-    check('Semaine suivante', pg.locator('#periodLabel').inner_text()!=lbl and pg.locator('#week').input_value()=='2')
+    check('Semaine suivante', pg.locator('#periodLabel').inner_text()!=lbl)
     pg.click('#prev'); pg.wait_for_timeout(200)
+    check('Retour semaine précédente', (pg.locator('#year').input_value(),pg.locator('#week').input_value())==(y0,w0))
+    # passage d'année : dernière semaine 2026 (S53) -> S01 2027 -> retour S53 2026
+    pg.select_option('#year','2026'); pg.select_option('#week','53'); pg.click('#next'); pg.wait_for_timeout(200)
+    check('S53 2026 -> S01 2027', (pg.locator('#year').input_value(),pg.locator('#week').input_value())==('2027','1'), pg.locator('#periodLabel').inner_text())
+    pg.click('#prev'); pg.wait_for_timeout(200)
+    check('S01 2027 -> S53 2026', (pg.locator('#year').input_value(),pg.locator('#week').input_value())==('2026','53'))
+    pg.select_option('#year','2027'); pg.select_option('#week','52'); pg.click('#next'); pg.wait_for_timeout(200)
+    check('S52 2027 -> S01 2028 (pas de S53)', (pg.locator('#year').input_value(),pg.locator('#week').input_value())==('2028','1'))
+    pg.select_option('#year',y0); pg.select_option('#week',w0); pg.wait_for_timeout(200)
     # mauvais mot de passe
     pg.click('#mode'); pg.fill('#email','test@example.com'); pg.fill('#password','faux'); pg.click('#login'); pg.wait_for_timeout(300)
     check('Refus mauvais mot de passe', dialogs and 'incorrect' in dialogs[-1], str(dialogs[-1:]))
@@ -44,6 +57,7 @@ with sync_playwright() as p:
     st=pg.evaluate('__store.data')
     check('Affectation sauvegardée', len(st['assignments'])==n0+1, json.dumps(st['assignments'][-1:],ensure_ascii=False))
     check('Affectation visible', 'Tournée A' in pg.locator('#days').inner_text())
+    check('Tonnage affiché sur la carte', '12,5 t' in pg.locator('#days').inner_text())
     check('Tonnage conservé', any(str(a.get('tonnage',''))in('12.5','12,5') for a in st['assignments']), '')
     pg.screenshot(path=str(out/'4_apres_ajout.png'), full_page=True)
     # rechargement : la donnée revient-elle ?
@@ -54,6 +68,7 @@ with sync_playwright() as p:
     # mobile
     m=b.new_page(viewport={'width':390,'height':844}); m.route('**/cdn.jsdelivr.net/**', lambda r: r.fulfill(body=mock, content_type='application/javascript'))
     m.goto(html.as_uri()); m.wait_for_load_state('networkidle'); m.wait_for_timeout(400)
+    h=m.locator('#days section.day').first.bounding_box()['height']; check('Jour vide compact sur mobile', h<120, f'hauteur={h:.0f}px')
     sw=m.evaluate('document.documentElement.scrollWidth'); check('Pas de débordement horizontal mobile', sw<=392, f'scrollWidth={sw}')
     m.screenshot(path=str(out/'5_mobile.png'), full_page=True)
     b.close()
